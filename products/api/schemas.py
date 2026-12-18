@@ -25,7 +25,11 @@ from drf_spectacular.utils import (
 )
 from rest_framework import serializers
 
-from products.api.serializers2 import LoginSerializer, UserSerializer
+from products.api.serializers2 import (
+    LoginSerializer,
+    TokenRefreshSerializer,
+    UserSerializer,
+)
 
 # ---------------------------------------------------------------------------
 # Example request bodies
@@ -61,7 +65,6 @@ PRODUCT_EXAMPLE = OpenApiExample(
     },
     request_only=True,
 )
-
 PRODUCT_PATCH_EXAMPLE = OpenApiExample(
     "Change price and stock",
     value={"price": "799.99", "stock": 5},
@@ -72,7 +75,7 @@ PRODUCT_PATCH_EXAMPLE = OpenApiExample(
 # Users  (/api/v2/users/)
 # ---------------------------------------------------------------------------
 
-USER_TAG = ["Users Endpoimt"]
+USER_TAG = ["Users Endpoint"]
 
 user_schema = extend_schema_view(
     list=extend_schema(tags=USER_TAG, summary="List all users"),
@@ -92,16 +95,37 @@ login_schema = extend_schema(
     tags=USER_TAG,
     summary="Log in",
     description="Send a username (or email) and password. "
-    "Returns the user if they are correct.",
+    "Returns the user plus a JWT access and refresh token if they are correct.",
     request=LoginSerializer,
     responses={
         200: inline_serializer(
             "LoginResponse",
-            {"message": serializers.CharField(), "user": UserSerializer()},
+            {
+                "message": serializers.CharField(),
+                "user": UserSerializer(),
+                "tokens": inline_serializer(
+                    "LoginTokens",
+                    {
+                        "access": serializers.CharField(),
+                        "refresh": serializers.CharField(),
+                    },
+                ),
+            },
         ),
         400: OpenApiResponse(description="Wrong username/email or password"),
     },
     examples=[LOGIN_EXAMPLE],
+)
+
+token_refresh_schema = extend_schema(
+    tags=USER_TAG,
+    summary="Refresh access token",
+    description="Send a refresh token from login. Returns a new access token.",
+    request=TokenRefreshSerializer,
+    responses={
+        200: TokenRefreshSerializer,
+        401: OpenApiResponse(description="Refresh token is invalid or expired"),
+    },
 )
 
 # ---------------------------------------------------------------------------

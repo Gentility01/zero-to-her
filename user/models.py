@@ -15,7 +15,17 @@ class User(models.Model):
 
     def __str__(self):
         return self.username
-    
+
+    # DRF's IsAuthenticated checks these, just like on Django's auth user.
+    # Plain properties, so no migration is needed.
+    @property
+    def is_authenticated(self):
+        return True
+
+    @property
+    def is_anonymous(self):
+        return False
+
     
 class Score(models.Model):
     user = models.OneToOneField(User, on_delete=models.CASCADE, related_name='score')

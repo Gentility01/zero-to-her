@@ -3,12 +3,14 @@ import uuid
 from rest_framework import generics, mixins, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import ValidationError
+from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
 from products.api.serializers2 import (
     LoginSerializer,
     OrderSerializer,
     ProductSerializer,
+    TokenRefreshSerializer,
     UserSerializer,
 )
 from products.api.schemas import (
@@ -18,9 +20,11 @@ from products.api.schemas import (
     product_detail_schema,
     product_list_schema,
     product_update_schema,
+    token_refresh_schema,
     user_schema,
 )
 from products.models import Order, Product
+from user.authentication import get_tokens_for_user
 from user.models import User
 
 
@@ -106,18 +110,47 @@ class UserViewSet(viewsets.ModelViewSet):
     queryset = User.objects.all().order_by("date_joined")
     serializer_class = UserSerializer
 
+    # You can't have a token before you sign up or log in, so these
+    # actions are open. Everything else uses IsAuthenticated from settings.
+    PUBLIC_ACTIONS = ["create", "login", "token_refresh"]
+
+    def get_permissions(self):
+        if self.action in self.PUBLIC_ACTIONS:
+            return [AllowAny()]
+        return super().get_permissions()
+
     @login_schema
     @action(detail=False, methods=["post"], url_path="login")
     def login(self, request):
         """
         POST /api/v2/users/login/
         {"username": "<username or email>", "password": "..."}
-        Returns the user's details if the credentials are correct, otherwise 400.
+        Returns the user's details plus a JWT access and refresh token if the
+        credentials are correct, otherwise 400.
+
+        Send the access token on later requests as
+        ``Authorization: Bearer <access>``.
         """
         serializer = LoginSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         user = serializer.validated_data["user"]
         return Response(
-            {"message": "Login successful.", "user": UserSerializer(user).data},
+            {
+                "message": "Login successful.",
+                "user": UserSerializer(user).data,
+                "tokens": get_tokens_for_user(user),
+            },
             status=status.HTTP_200_OK,
         )
+
+    @token_refresh_schema
+    @action(detail=False, methods=["post"], url_path="token/refresh")
+    def token_refresh(self, request):
+        """
+        POST /api/v2/users/token/refresh/
+        {"refresh": "<refresh token>"}
+        Returns a new access token.
+        """
+        serializer = TokenRefreshSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        return Response(serializer.validated_data, status=status.HTTP_200_OK)
