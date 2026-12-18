@@ -9,6 +9,10 @@ from django.db.models import F
 from django.utils.text import slugify
 from drf_spectacular.utils import extend_schema_serializer
 from rest_framework import serializers
+from rest_framework.exceptions import AuthenticationFailed
+from rest_framework_simplejwt.exceptions import InvalidToken, TokenError
+from rest_framework_simplejwt.settings import api_settings as jwt_settings
+from rest_framework_simplejwt.tokens import RefreshToken
 
 from products.models import Category, Order, OrderItem, Product
 from user.models import User
@@ -86,6 +90,32 @@ class LoginSerializer(serializers.Serializer):
             user.save(update_fields=["password"])
             return True
         return False
+
+
+class TokenRefreshSerializer(serializers.Serializer):
+    """
+    Swap a refresh token for a new access token.
+
+    simplejwt's own refresh serializer looks the user up in Django's auth user
+    table, so we check against ``user.User`` here instead.
+    """
+
+    refresh = serializers.CharField(write_only=True)
+    access = serializers.CharField(read_only=True)
+
+    def validate(self, attrs):
+        try:
+            refresh = RefreshToken(attrs["refresh"])
+        except TokenError as exc:
+            raise InvalidToken(str(exc))
+
+        user_id = refresh.payload.get(jwt_settings.USER_ID_CLAIM)
+        user = User.objects.filter(id=user_id).first() if user_id else None
+        if user is None or not user.is_active:
+            raise AuthenticationFailed(
+                "No active account found for the given token.", "no_active_account"
+            )
+        return {"access": str(refresh.access_token)}
 
 
 def identify_hasher_safe(encoded):
